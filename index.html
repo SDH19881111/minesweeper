@@ -1,0 +1,566 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#c5dc8a">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="assets/mine.png">
+<title>꼬마 탐험가 지뢰찾기</title>
+<style>
+  :root {
+    --ink: #3d3a2e;
+    --soft: #6b664f;
+    --paper: #fffdf4;
+    --line: #d9cfa8;
+    --closed: #9ccc65;
+    --closed-hi: #b5dd82;
+    --closed-lo: #7fb04a;
+    --open: #f7efd6;
+    --open-line: #e3d7b0;
+    --accent: #e86a4a;
+    --cell: 32px;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    height: 100dvh;
+    display: flex; flex-direction: column;
+    font-family: "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
+    color: var(--ink);
+    background: #c5dc8a url("assets/bg.jpg") center / cover no-repeat fixed;
+    overflow: hidden;
+    user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+    touch-action: manipulation;
+  }
+
+  /* ---------- top bar ---------- */
+  header {
+    flex: none;
+    display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap;
+    padding: max(8px, env(safe-area-inset-top)) 10px 6px;
+  }
+  .title { font-weight: 800; font-size: 18px; letter-spacing: -0.02em; margin-right: 4px; }
+  .levels { display: flex; background: var(--paper); border: 2px solid var(--line); border-radius: 999px; padding: 2px; }
+  .levels button {
+    border: 0; background: none; font: inherit; font-size: 14px; font-weight: 700; color: var(--soft);
+    padding: 6px 12px; border-radius: 999px; cursor: pointer;
+  }
+  .levels button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+
+  /* ---------- status bar ---------- */
+  .status {
+    flex: none;
+    display: flex; align-items: center; justify-content: center; gap: 10px;
+    padding: 0 10px 8px;
+  }
+  .pill {
+    min-width: 76px; text-align: center;
+    background: var(--paper); border: 2px solid var(--line); border-radius: 14px;
+    padding: 4px 10px; font-weight: 800; font-size: 20px; font-variant-numeric: tabular-nums;
+  }
+  .pill small { display: block; font-size: 11px; font-weight: 700; color: var(--soft); }
+  .face {
+    width: 56px; height: 56px; border-radius: 50%;
+    border: 2px solid var(--line); background: var(--paper) center / 82% no-repeat;
+    background-image: url("assets/mascot.png");
+    font-size: 30px; line-height: 1; cursor: pointer; padding: 0;
+  }
+  .face.noimg { background-image: none; }
+  .face:active { transform: scale(0.94); }
+
+  /* ---------- board ---------- */
+  .stage {
+    flex: 1 1 auto; min-height: 0;
+    overflow: auto; -webkit-overflow-scrolling: touch;
+    display: flex; padding: 4px 8px;
+  }
+  .board {
+    margin: auto;
+    display: grid;
+    grid-template-columns: repeat(var(--cols), var(--cell));
+    grid-auto-rows: var(--cell);
+    gap: 2px;
+    padding: 8px;
+    background: rgba(255, 253, 244, 0.92);
+    border: 3px solid var(--line);
+    border-radius: 16px;
+    box-shadow: 0 6px 18px rgba(61, 58, 46, 0.18);
+    touch-action: pan-x pan-y;
+  }
+  .c {
+    position: relative;
+    border-radius: 6px;
+    background: var(--closed);
+    box-shadow: inset 0 3px 0 var(--closed-hi), inset 0 -3px 0 var(--closed-lo);
+    display: grid; place-items: center;
+    font-weight: 900; font-size: calc(var(--cell) * 0.58); line-height: 1;
+    cursor: pointer;
+  }
+  .c.open { background: var(--open); box-shadow: inset 0 0 0 1px var(--open-line); cursor: default; }
+  .c.pressed:not(.open) { filter: brightness(0.92); }
+  .c.flag::after, .c.mine::after, .c.wrong::after {
+    content: ""; position: absolute; inset: 8%;
+    background: center / contain no-repeat;
+  }
+  .c.flag::after { background-image: url("assets/flag.png"); }
+  .c.mine::after { background-image: url("assets/mine.png"); }
+  .c.boom { background: #ffb4a2; box-shadow: inset 0 0 0 2px var(--accent); }
+  .c.wrong::after { background-image: url("assets/flag.png"); opacity: 0.45; }
+  .c.wrong::before {
+    content: "✕"; position: absolute; inset: 0; display: grid; place-items: center;
+    color: var(--accent); font-size: calc(var(--cell) * 0.8); z-index: 1;
+  }
+  /* emoji fallback: basic skin, or when an image is missing */
+  body.basic .c.flag::after, body.noflag .c.flag::after, body.basic .c.wrong::after, body.noflag .c.wrong::after {
+    content: "🚩"; background: none; display: grid; place-items: center; font-size: calc(var(--cell) * 0.6); inset: 0;
+  }
+  body.basic .c.mine::after, body.nomine .c.mine::after {
+    content: "💣"; background: none; display: grid; place-items: center; font-size: calc(var(--cell) * 0.6); inset: 0;
+  }
+  .n1 { color: #2f6fd6; } .n2 { color: #2e8b3d; } .n3 { color: #d6402f; } .n4 { color: #5a3fb0; }
+  .n5 { color: #a0522d; } .n6 { color: #138a8a; } .n7 { color: #333; } .n8 { color: #888; }
+
+  /* ---------- bottom tools ---------- */
+  footer {
+    flex: none;
+    display: flex; justify-content: center; gap: 8px;
+    padding: 8px 10px max(10px, env(safe-area-inset-bottom));
+  }
+  .tool {
+    min-height: 48px; min-width: 48px;
+    border: 2px solid var(--line); background: var(--paper); color: var(--ink);
+    border-radius: 14px; font: inherit; font-size: 15px; font-weight: 800;
+    padding: 0 14px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+  }
+  .tool[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .tool .ic { width: 24px; height: 24px; background: center / contain no-repeat; }
+  .tool .ic.f { background-image: url("assets/flag.png"); }
+  body.noflag .tool .ic.f, body.basic .tool .ic.f { background: none; }
+  body.noflag .tool .ic.f::before, body.basic .tool .ic.f::before { content: "🚩"; font-size: 20px; }
+
+  /* ---------- result overlay ---------- */
+  .overlay {
+    position: fixed; inset: 0; z-index: 10;
+    display: none; place-items: center;
+    background: rgba(61, 58, 46, 0.35);
+    padding: 16px;
+  }
+  .overlay.show { display: grid; animation: fade .25s ease; }
+  .card {
+    width: min(420px, 100%);
+    background: var(--paper); border: 3px solid var(--line); border-radius: 22px;
+    padding: 14px; text-align: center;
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.25);
+    animation: pop .3s cubic-bezier(.2, 1.4, .4, 1);
+  }
+  .card img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 14px; display: block; background: #f1ead0; }
+  .card h2 { margin: 12px 0 4px; font-size: 24px; }
+  .card p { margin: 0 0 12px; color: var(--soft); font-weight: 600; }
+  .card .row { display: flex; gap: 8px; justify-content: center; }
+  .card .tool.main { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+  @keyframes fade { from { opacity: 0; } }
+  @keyframes pop { from { transform: scale(.85); opacity: 0; } }
+
+  .toast {
+    position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%);
+    background: var(--ink); color: var(--paper); padding: 8px 14px; border-radius: 999px;
+    font-weight: 700; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 20;
+  }
+  .toast.show { opacity: 1; }
+
+  @media (max-width: 480px) {
+    .title { display: none; }
+    .levels button { padding: 6px 10px; }
+    .stage { padding: 2px 4px; }
+    .board { gap: 1px; padding: 5px; border-width: 2px; border-radius: 12px; }
+    .c { border-radius: 4px; }
+  }
+</style>
+</head>
+<body>
+  <header>
+    <span class="title">꼬마 탐험가 지뢰찾기</span>
+    <div class="levels" role="group" aria-label="난이도">
+      <button data-level="easy">초급</button>
+      <button data-level="medium">중급</button>
+      <button data-level="hard">고급</button>
+    </div>
+  </header>
+
+  <div class="status">
+    <div class="pill"><small>남은 지뢰</small><span id="left">10</span></div>
+    <button class="face" id="face" aria-label="새 게임"></button>
+    <div class="pill"><small>시간</small><span id="time">0</span></div>
+  </div>
+
+  <main class="stage" id="stage">
+    <div class="board" id="board" role="grid" aria-label="지뢰밭"></div>
+  </main>
+
+  <footer>
+    <button class="tool" id="flagMode" aria-pressed="false"><span class="ic f"></span>깃발 모드</button>
+    <button class="tool" id="zoom" aria-pressed="false">🔍 크게</button>
+    <button class="tool" id="skin" aria-pressed="false">🎨 그림</button>
+  </footer>
+
+  <div class="overlay" id="overlay">
+    <div class="card">
+      <img id="resultImg" alt="">
+      <h2 id="resultTitle"></h2>
+      <p id="resultText"></p>
+      <div class="row">
+        <button class="tool main" id="again">한 판 더</button>
+        <button class="tool" id="look">판 보기</button>
+      </div>
+    </div>
+  </div>
+  <div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  "use strict";
+
+  const LEVELS = {
+    easy:   { rows: 9,  cols: 9,  mines: 10, name: "초급" },
+    medium: { rows: 16, cols: 16, mines: 40, name: "중급" },
+    hard:   { rows: 16, cols: 30, mines: 99, name: "고급" },
+  };
+  const SAVE_KEY = "minesweeper.save.v1";
+  const BEST_KEY = "minesweeper.best.v1";
+  const PREF_KEY = "minesweeper.pref.v1";
+  const LONG_PRESS_MS = 380;
+  // Fit mode shows the whole board (cells may get small on a phone); zoom mode trades that for big cells + scrolling.
+  const MIN_CELL = 16, FIT_MAX_CELL = 44, ZOOM_CELL = 40;
+
+  const $ = (id) => document.getElementById(id);
+  const boardEl = $("board"), stageEl = $("stage");
+
+  let pref = load(PREF_KEY) || { level: "easy", skin: "art" };
+  let best = load(BEST_KEY) || {};
+  let g = null;            // game state
+  let cells = [];          // DOM cells
+  let flagMode = false, zoomed = false, timerId = null;
+
+  function load(key) { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } }
+  function store(key, v) { try { localStorage.setItem(key, JSON.stringify(v)); } catch {} }
+
+  // ---------- images: fall back to emoji when an AI image is missing ----------
+  function probe(src, cls) {
+    const img = new Image();
+    img.onerror = () => document.body.classList.add(cls);
+    img.src = src;
+  }
+  probe("assets/mine.png", "nomine");
+  probe("assets/flag.png", "noflag");
+  (() => {
+    const img = new Image();
+    img.onerror = () => { const f = $("face"); f.classList.add("noimg"); f.textContent = "🙂"; };
+    img.src = "assets/mascot.png";
+  })();
+
+  // ---------- game model ----------
+  function newGame(level, keepOrientation) {
+    const L = LEVELS[level];
+    // On a portrait screen the wide expert board is turned upright: same 99 mines in 480 cells.
+    const portrait = window.innerHeight > window.innerWidth;
+    let rows = L.rows, cols = L.cols;
+    if (portrait && cols > rows) [rows, cols] = [cols, rows];
+    if (keepOrientation && g && g.level === level) { rows = g.rows; cols = g.cols; }
+    g = {
+      level, rows, cols, mines: L.mines,
+      mine: new Array(rows * cols).fill(false),
+      count: new Array(rows * cols).fill(0),
+      state: new Array(rows * cols).fill(0), // 0 closed, 1 open, 2 flag
+      started: false, over: false, won: false, boom: -1,
+      elapsed: 0, startedAt: 0,
+    };
+    pref.level = level; store(PREF_KEY, pref);
+    stopTimer();
+    build();
+    save();
+  }
+
+  const idx = (r, c) => r * g.cols + c;
+  function neighbors(i) {
+    const r = Math.floor(i / g.cols), c = i % g.cols, out = [];
+    for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
+      if (!dr && !dc) continue;
+      const rr = r + dr, cc = c + dc;
+      if (rr >= 0 && rr < g.rows && cc >= 0 && cc < g.cols) out.push(idx(rr, cc));
+    }
+    return out;
+  }
+
+  // First click is always safe: the clicked cell and its 3x3 ring get no mines.
+  function placeMines(safe) {
+    const banned = new Set([safe, ...neighbors(safe)]);
+    const pool = [];
+    for (let i = 0; i < g.rows * g.cols; i++) if (!banned.has(i)) pool.push(i);
+    for (let k = 0; k < g.mines; k++) {
+      const j = k + Math.floor(Math.random() * (pool.length - k));
+      [pool[k], pool[j]] = [pool[j], pool[k]];
+      g.mine[pool[k]] = true;
+    }
+    for (let i = 0; i < g.mine.length; i++) g.count[i] = neighbors(i).filter((n) => g.mine[n]).length;
+  }
+
+  function open(i) {
+    if (g.over || g.state[i] !== 0) return;
+    if (!g.started) { placeMines(i); g.started = true; startTimer(); }
+    if (g.mine[i]) { lose(i); return; }
+    // breadth-first flood fill over empty cells
+    const queue = [i];
+    while (queue.length) {
+      const k = queue.shift();
+      if (g.state[k] !== 0) continue;
+      g.state[k] = 1; paint(k);
+      if (g.count[k] === 0) for (const n of neighbors(k)) if (g.state[n] === 0 && !g.mine[n]) queue.push(n);
+    }
+    checkWin();
+  }
+
+  // Tapping an opened number whose flags already match opens the rest around it.
+  function chord(i) {
+    if (g.over || g.state[i] !== 1 || g.count[i] === 0) return;
+    const around = neighbors(i);
+    const flags = around.filter((n) => g.state[n] === 2).length;
+    if (flags !== g.count[i]) { flash(around); return; }
+    for (const n of around) if (g.state[n] === 0) { open(n); if (g.over) return; }
+  }
+
+  function toggleFlag(i) {
+    if (g.over || g.state[i] === 1) return;
+    g.state[i] = g.state[i] === 2 ? 0 : 2;
+    paint(i); updateLeft(); save();
+    if (navigator.vibrate) navigator.vibrate(25);
+  }
+
+  function checkWin() {
+    let closedSafe = 0;
+    for (let i = 0; i < g.mine.length; i++) if (!g.mine[i] && g.state[i] !== 1) closedSafe++;
+    if (closedSafe === 0) win(); else save();
+  }
+
+  function win() {
+    g.over = true; g.won = true; stopTimer();
+    for (let i = 0; i < g.mine.length; i++) if (g.mine[i] && g.state[i] !== 2) { g.state[i] = 2; paint(i); }
+    updateLeft();
+    const t = g.elapsed, prev = best[g.level];
+    const isBest = prev == null || t < prev;
+    if (isBest) { best[g.level] = t; store(BEST_KEY, best); }
+    save();
+    showResult(true, isBest, t);
+  }
+
+  function lose(i) {
+    g.over = true; g.boom = i; stopTimer();
+    for (let k = 0; k < g.mine.length; k++) paint(k);
+    save();
+    if (navigator.vibrate) navigator.vibrate([60, 40, 120]);
+    setTimeout(() => showResult(false), 650);
+  }
+
+  // ---------- timer ----------
+  function startTimer() {
+    stopTimer();
+    g.startedAt = Date.now() - g.elapsed * 1000;
+    timerId = setInterval(() => {
+      g.elapsed = Math.min(999, Math.floor((Date.now() - g.startedAt) / 1000));
+      $("time").textContent = g.elapsed;
+    }, 250);
+  }
+  function stopTimer() { if (timerId) clearInterval(timerId); timerId = null; }
+
+  // ---------- drawing ----------
+  function build() {
+    boardEl.style.setProperty("--cols", g.cols);
+    boardEl.innerHTML = "";
+    cells = [];
+    const frag = document.createDocumentFragment();
+    for (let i = 0; i < g.rows * g.cols; i++) {
+      const d = document.createElement("div");
+      d.className = "c"; d.dataset.i = i; d.setAttribute("role", "gridcell");
+      cells.push(d); frag.appendChild(d);
+    }
+    boardEl.appendChild(frag);
+    for (let i = 0; i < cells.length; i++) paint(i);
+    document.querySelectorAll(".levels button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.level === g.level));
+    $("time").textContent = g.elapsed;
+    updateLeft();
+    fit();
+  }
+
+  function paint(i) {
+    const d = cells[i], s = g.state[i];
+    let cls = "c";
+    let text = "";
+    if (s === 1) {
+      cls += " open";
+      if (g.count[i]) { text = g.count[i]; cls += " n" + g.count[i]; }
+    } else if (g.over && !g.won) {
+      if (g.mine[i] && s !== 2) cls += " open mine" + (i === g.boom ? " boom" : "");
+      else if (s === 2 && !g.mine[i]) cls += " open wrong";
+      else if (s === 2) cls += " flag";
+    } else if (s === 2) cls += " flag";
+    d.className = cls;
+    d.textContent = text;
+  }
+
+  function updateLeft() {
+    const flags = g.state.filter((s) => s === 2).length;
+    $("left").textContent = g.mines - flags;
+  }
+
+  function flash(list) {
+    for (const n of list) if (g.state[n] === 0) cells[n].classList.add("pressed");
+    setTimeout(() => list.forEach((n) => cells[n].classList.remove("pressed")), 160);
+  }
+
+  // Cell size: fit the whole board in the space left, or a fixed large size when zoomed.
+  function fit() {
+    if (!g) return;
+    const bs = getComputedStyle(boardEl), ss = getComputedStyle(stageEl);
+    const gap = parseFloat(bs.columnGap) || 0;
+    const pad = (parseFloat(bs.paddingLeft) + parseFloat(bs.borderLeftWidth)) * 2;
+    const w = stageEl.clientWidth - parseFloat(ss.paddingLeft) * 2;
+    const h = stageEl.clientHeight - parseFloat(ss.paddingTop) * 2;
+    let size;
+    if (zoomed) size = ZOOM_CELL;
+    else {
+      const byW = Math.floor((w - pad - gap * (g.cols - 1)) / g.cols);
+      const byH = Math.floor((h - pad - gap * (g.rows - 1)) / g.rows);
+      size = Math.max(MIN_CELL, Math.min(FIT_MAX_CELL, byW, byH));
+    }
+    document.documentElement.style.setProperty("--cell", size + "px");
+  }
+
+  // ---------- input: one pointer handler for mouse, pen and touch ----------
+  let press = null;
+  let lastTouch = 0; // Android fires contextmenu after a long touch; that must not undo the long-press flag
+  boardEl.addEventListener("pointerdown", (e) => {
+    if (e.pointerType !== "mouse") lastTouch = Date.now();
+    const d = e.target.closest(".c");
+    if (!d || g.over) return;
+    if (e.pointerType === "mouse" && e.button === 2) return; // handled by contextmenu
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    const i = +d.dataset.i;
+    press = { i, x: e.clientX, y: e.clientY, long: false, id: e.pointerId };
+    d.classList.add("pressed");
+    press.timer = setTimeout(() => {
+      if (!press || press.i !== i) return;
+      press.long = true;
+      d.classList.remove("pressed");
+      if (g.state[i] !== 1) toggleFlag(i);
+    }, LONG_PRESS_MS);
+  });
+  function cancelPress() {
+    if (!press) return;
+    clearTimeout(press.timer);
+    cells[press.i] && cells[press.i].classList.remove("pressed");
+    press = null;
+  }
+  boardEl.addEventListener("pointermove", (e) => {
+    if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 10) cancelPress(); // it was a scroll
+  });
+  boardEl.addEventListener("pointercancel", cancelPress);
+  boardEl.addEventListener("pointerleave", cancelPress);
+  boardEl.addEventListener("pointerup", (e) => {
+    if (!press || press.id !== e.pointerId) return;
+    const { i, long } = press;
+    cancelPress();
+    if (long) return;
+    if (g.state[i] === 1) chord(i);
+    else if (flagMode) toggleFlag(i);
+    else if (g.state[i] === 0) open(i);
+  });
+  boardEl.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    if (Date.now() - lastTouch < 1500) return;
+    const d = e.target.closest(".c");
+    if (!d || g.over) return;
+    const i = +d.dataset.i;
+    if (g.state[i] === 1) chord(i); else toggleFlag(i);
+  });
+
+  // ---------- controls ----------
+  document.querySelectorAll(".levels button").forEach((b) =>
+    b.addEventListener("click", () => { hideResult(); newGame(b.dataset.level); }));
+  $("face").addEventListener("click", () => { hideResult(); newGame(g.level); });
+  $("again").addEventListener("click", () => { hideResult(); newGame(g.level); });
+  $("look").addEventListener("click", hideResult);
+  $("flagMode").addEventListener("click", () => {
+    flagMode = !flagMode;
+    $("flagMode").setAttribute("aria-pressed", flagMode);
+    toast(flagMode ? "깃발 모드: 누르면 깃발을 꽂아요" : "열기 모드: 누르면 칸을 열어요");
+  });
+  $("zoom").addEventListener("click", () => {
+    zoomed = !zoomed;
+    $("zoom").setAttribute("aria-pressed", zoomed);
+    $("zoom").textContent = zoomed ? "🔍 전체" : "🔍 크게";
+    fit();
+  });
+  function applySkin() {
+    document.body.classList.toggle("basic", pref.skin === "basic");
+    $("skin").setAttribute("aria-pressed", pref.skin === "art");
+    $("skin").textContent = pref.skin === "art" ? "🎨 그림" : "🎨 기본";
+  }
+  $("skin").addEventListener("click", () => {
+    pref.skin = pref.skin === "art" ? "basic" : "art";
+    store(PREF_KEY, pref); applySkin();
+    toast(pref.skin === "art" ? "AI 그림 스킨" : "기본 이모지 스킨");
+  });
+
+  function showResult(won, isBest, t) {
+    $("resultImg").src = won ? "assets/win.jpg" : "assets/lose.jpg";
+    $("resultImg").onerror = function () { this.style.display = "none"; };
+    $("resultImg").style.display = "";
+    $("resultTitle").textContent = won ? "지뢰를 모두 찾았어요! 🎉" : "앗, 펑!";
+    $("resultText").textContent = won
+      ? `${LEVELS[g.level].name} ${t}초` + (isBest ? " · 최고 기록!" : ` · 최고 ${best[g.level]}초`)
+      : "괜찮아요, 다시 도전해 봐요.";
+    $("overlay").classList.add("show");
+  }
+  function hideResult() { $("overlay").classList.remove("show"); }
+
+  let toastTimer = null;
+  function toast(msg) {
+    const t = $("toast");
+    t.textContent = msg; t.classList.add("show");
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("show"), 1400);
+  }
+
+  // ---------- save / resume ----------
+  function save() {
+    store(SAVE_KEY, {
+      level: g.level, rows: g.rows, cols: g.cols, mines: g.mines,
+      mine: g.mine, count: g.count, state: g.state,
+      started: g.started, over: g.over, won: g.won, boom: g.boom, elapsed: g.elapsed,
+    });
+  }
+  function resume() {
+    const s = load(SAVE_KEY);
+    if (!s || !LEVELS[s.level] || !Array.isArray(s.state) || s.state.length !== s.rows * s.cols) return false;
+    g = Object.assign({ startedAt: 0 }, s);
+    build();
+    if (g.started && !g.over) startTimer();
+    return true;
+  }
+  document.addEventListener("visibilitychange", () => {
+    if (!g) return;
+    if (document.hidden) { stopTimer(); save(); }
+    else if (g.started && !g.over) startTimer();
+  });
+
+  let resizeTimer = null;
+  window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(fit, 120); });
+
+  applySkin();
+  if (!resume()) newGame(pref.level in LEVELS ? pref.level : "easy");
+
+  // test hook (used by automated checks only)
+  window.__ms = { get g() { return g; }, newGame, open, toggleFlag, chord };
+})();
+</script>
+</body>
+</html>

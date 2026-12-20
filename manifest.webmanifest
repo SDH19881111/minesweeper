@@ -1,0 +1,12 @@
+{
+  "name": "꼬마 탐험가 지뢰찾기",
+  "short_name": "지뢰찾기",
+  "start_url": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#c5dc8a",
+  "theme_color": "#c5dc8a",
+  "icons": [
+    { "src": "assets/mine.png", "sizes": "any", "type": "image/png", "purpose": "any" }
+  ]
+}
